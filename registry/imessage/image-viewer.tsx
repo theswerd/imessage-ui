@@ -436,6 +436,11 @@ function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
+/** Drops the run a missing layer never started, and says so to the compiler rather than asserting it. */
+function started(animation: Animation | undefined): animation is Animation {
+  return animation !== undefined;
+}
+
 /**
  * The two poses of the open zoom, in the zoom layer's own coordinates with `transform-origin: 0 0`.
  * The end pose is the identity, because the photo is already fitted in the frame. The start pose
@@ -915,7 +920,7 @@ export function ImageViewer({
         stage.animate([start, end], { duration, easing: m.ease, fill: "both" }),
         ground.animate([{ opacity: 0 }, { opacity: 1 }], { duration: m.timing.backdrop, easing: "linear", fill: "both" }),
         chromeNode?.animate([{ opacity: 0 }, { opacity: 1 }], { duration, delay: m.timing.chromeDelay, easing: "linear", fill: "both" }),
-      ].filter(Boolean) as Animation[];
+      ].filter(started);
       if (scrubbed) {
         // Seeked, not played: a scrubbed checkpoint has to land on the same frame every run.
         const at = clamp(progress ?? 0, 0, 1) * duration;
@@ -936,14 +941,16 @@ export function ImageViewer({
     }
     // The exit reverses the entrance: back down into the tile the CURRENT photo came out of, with the
     // ground fading out under it.
+    // The photo's own run is the one the exit waits for, so it is named rather than found at index 0.
+    const descent = stage.animate([end, start], { duration, easing: m.ease, fill: "forwards" });
     const running = [
-      stage.animate([end, start], { duration, easing: m.ease, fill: "forwards" }),
+      descent,
       ground.animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: "linear", fill: "forwards" }),
       chromeNode?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: m.timing.chrome, easing: "linear", fill: "forwards" }),
-    ].filter(Boolean) as Animation[];
-    running[0].addEventListener("finish", finish);
+    ].filter(started);
+    descent.addEventListener("finish", finish);
     return () => {
-      running[0].removeEventListener("finish", finish);
+      descent.removeEventListener("finish", finish);
       running.forEach(animation => animation.cancel());
     };
   // A decoded portrait replaces the provisional landscape fit. Rebuild its entrance too, or a
